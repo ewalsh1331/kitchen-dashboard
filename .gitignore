@@ -15,6 +15,9 @@ sync/.garminconnect/
 sync/*.log
 sync/*.txt
 
+# Throwaway mockups served for viewing on Eric's phone (contain calendar data)
+static/mock/
+
 # Voice assistant: models, recordings, logs stay local
 voice/models/
 voice/*.wav

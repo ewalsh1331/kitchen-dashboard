@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Calendar">
+<title>Calendar</title>
+<!-- Phone calendar (read-only). Data: /api/calendar?offset=N (calendar_api.py). Same colors as the kitchen screen. -->
+<style>
+  :root {
+    --bg:#f4f3f0; --panel:#ffffff; --panel2:#efede8; --fg:#1b1c1f; --muted:#6c6a66; --faint:#a3a09a; --line:#e3e0da;
+    --block:#8a3f72; --block-bg:#f3e4ee; --appt:#3f7d56; --appt-bg:#e2f0e6; --task:#7a7f88; --other:#4a6fa8; --other-bg:#e3eaf5;
+    --done:#a8822f; --now:#e0453c; color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) { :root {
+    --bg:#0f1115; --panel:#181b22; --panel2:#1f232b; --fg:#f0f1f3; --muted:#9097a3; --faint:#5d6370; --line:#272b34;
+    --block:#c993b8; --block-bg:#3a2633; --appt:#9cc7a9; --appt-bg:#22352a; --task:#a7adb8; --other:#8fb0e0; --other-bg:#1f2b3d;
+    --done:#e3c48a; --now:#ff5a5f; color-scheme: dark; } }
+  * { box-sizing:border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.4 "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+         padding:max(10px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 40px max(16px, env(safe-area-inset-left)); }
+  main { max-width:640px; margin:0 auto; display:flex; flex-direction:column; gap:12px; }
+  .bar { display:flex; align-items:center; gap:8px; position:sticky; top:0; background:var(--bg); padding:6px 0; z-index:5; }
+  .tabs { display:flex; background:var(--panel2); border-radius:10px; padding:3px; gap:2px; }
+  .tabs button { border:0; background:transparent; color:var(--muted); font:600 14px/1 inherit; padding:8px 12px; border-radius:8px; cursor:pointer; }
+  .tabs button.on { background:var(--panel); color:var(--fg); box-shadow:0 1px 2px rgba(0,0,0,.12); }
+  .spacer { flex:1; }
+  .btn { border:1px solid var(--line); background:var(--panel); color:var(--fg); font:600 14px/1 inherit; padding:8px 11px; border-radius:9px; cursor:pointer; }
+  .btn:disabled { opacity:.35; cursor:default; }
+  .navrow { display:flex; align-items:center; gap:8px; }
+  .navrow h1 { flex:1; margin:0; font-size:20px; letter-spacing:-0.01em; }
+  .legend { display:flex; gap:12px; font-size:12px; color:var(--muted); flex-wrap:wrap; }
+  .legend i { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:5px; }
+  .msg { font-size:14px; color:var(--muted); text-align:center; padding:30px 0; }
+  .dow, .mgrid { display:grid; grid-template-columns:repeat(7, minmax(0,1fr)); gap:4px; }
+  .dow div { font-size:11px; color:var(--muted); text-align:center; font-weight:600; letter-spacing:.06em; }
+  .mcell { background:var(--panel); border:1px solid var(--line); border-radius:9px; min-height:62px; padding:5px 4px; display:flex; flex-direction:column; align-items:center; gap:4px; cursor:pointer; min-width:0; }
+  .mcell.out { opacity:.45; } .mcell.past .dots { opacity:.6; }
+  .mcell .n { font-size:13px; font-weight:650; width:24px; height:24px; display:grid; place-items:center; border-radius:50%; }
+  .mcell.today .n { background:var(--now); color:#fff; }
+  .mcell.sel { outline:2px solid var(--block); outline-offset:-2px; }
+  .dots { display:flex; gap:3px; flex-wrap:wrap; justify-content:center; }
+  .dots i { width:7px; height:7px; border-radius:50%; }
+  .mcell .mini { font-size:9.5px; line-height:1.15; color:var(--appt); font-weight:650; text-align:center; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:100%; }
+  .mcell .mini.blk { color:var(--block); }
+  .mcell .donec { font-size:10px; color:var(--done); font-weight:700; }
+  .hint { font-size:12px; color:var(--muted); text-align:center; }
+  .wday { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:10px 12px; display:flex; flex-direction:column; gap:7px; }
+  .wday.today { border-color:var(--now); box-shadow:0 0 0 1px var(--now) inset; }
+  .wday.past { opacity:.72; }
+  .wday .wh { display:flex; align-items:baseline; gap:8px; cursor:pointer; }
+  .wday .wh b { font-size:16px; } .wday .wh span { color:var(--muted); font-size:13px; }
+  .wday .wh .go { margin-left:auto; font-size:12px; }
+  .ev { display:grid; grid-template-columns:82px 1fr; gap:8px; align-items:start; padding:6px 8px; border-radius:8px; background:var(--other-bg); }
+  .ev.block { background:var(--block-bg); } .ev.appt { background:var(--appt-bg); }
+  .ev .t { font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums; padding-top:1px; }
+  .ev .ti { font-weight:600; color:var(--other); } .ev.appt .ti { color:var(--appt); } .ev.block .ti { color:var(--block); }
+  .ev .loc, .blk small { font-size:12px; color:var(--muted); }
+  .allday { font-size:13px; font-weight:600; padding:4px 8px; border-radius:7px; background:var(--block-bg); color:var(--block); }
+  .allday.appt { background:var(--appt-bg); color:var(--appt); }
+  .tasks { display:flex; flex-wrap:wrap; gap:4px 12px; font-size:13px; color:var(--muted); }
+  .tasks span::before { content:"☐ "; }
+  .done { font-size:13px; color:var(--done); font-weight:650; } .done::before { content:"✓ "; }
+  .empty { font-size:13px; color:var(--faint); }
+  .timeline { position:relative; background:var(--panel); border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+  .hr { position:absolute; left:0; right:0; border-top:1px solid var(--line); font-size:11px; color:var(--muted); padding-left:8px; }
+  .hr span { position:relative; top:-8px; background:var(--panel); padding-right:4px; }
+  .blk { position:absolute; left:64px; right:10px; border-radius:8px; padding:5px 8px; font-size:13px; overflow:hidden; border-left:4px solid var(--c); background:var(--bg2); }
+  .blk.block { --c:var(--block); --bg2:var(--block-bg); } .blk.appt { --c:var(--appt); --bg2:var(--appt-bg); } .blk.other { --c:var(--other); --bg2:var(--other-bg); }
+  .blk b { display:block; }
+  .nowline { position:absolute; left:56px; right:0; border-top:2px solid var(--now); }
+  .nowline::before { content:""; position:absolute; left:-6px; top:-6px; border:5px solid transparent; border-left:7px solid var(--now); }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:10px 12px; display:flex; flex-direction:column; gap:6px; }
+  .card h3 { margin:0; font-size:12px; letter-spacing:.1em; text-transform:uppercase; color:var(--muted); }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <div class="bar">
+    <div class="tabs"><button data-v="month">Month</button><button data-v="week" class="on">Week</button><button data-v="day">Day</button></div>
+    <div class="spacer"></div>
+    <button class="btn" id="today">Today</button>
+  </div>
+  <div class="navrow"><button class="btn" id="prev" aria-label="Previous">‹</button><h1 id="title">Calendar</h1><button class="btn" id="next" aria-label="Next">›</button></div>
+  <div class="legend"><span><i style="background:var(--appt)"></i>Appointments</span><span><i style="background:var(--block)"></i>Blocks</span><span><i style="background:var(--task)"></i>Tasks</span><span><i style="background:var(--done)"></i>Done</span></div>
+  <section id="vMonth" hidden></section>
+  <section id="vWeek"></section>
+  <section id="vDay" hidden></section>
+</main>
+<script>
+const months = {};             // offset -> /api/calendar data
+let TODAY = null;
+const state = { view: "week", offset: 0, week: null, day: null };
+
+const $ = id => document.getElementById(id);
+const el = (t, c, txt) => { const e = document.createElement(t); if (c) e.className = c; if (txt != null) e.textContent = txt; return e; };
+const D = s => new Date(s + "T12:00:00");
+const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const addDays = (s, n) => { const d = D(s); d.setDate(d.getDate() + n); return iso(d); };
+const sunday = s => addDays(s, -D(s).getDay());
+const fmt = (s, o) => D(s).toLocaleDateString("en-US", o);
+const offsetOf = s => (D(s).getFullYear() - D(TODAY).getFullYear()) * 12 + D(s).getMonth() - D(TODAY).getMonth();
+function clock(hm) { let [h, m] = hm.split(":").map(Number); const ap = h >= 12 ? "PM" : "AM"; h = h % 12 || 12; return m ? `${h}:${String(m).padStart(2, "0")} ${ap}` : `${h} ${ap}`; }
+const mins = hm => { const [h, m] = hm.split(":").map(Number); return h * 60 + m; };
+function range(e) { const a = clock(e.start), b = clock(e.end); return (a.slice(-2) === b.slice(-2) ? a.slice(0, -3) : a) + "–" + b; }
+
+async function load(offset) {
+  if (offset < -12 || offset > 12) return null;
+  if (!months[offset]) {
+    const r = await fetch(`/api/calendar?offset=${offset}`, { cache: "no-store" });
+    const data = await r.json();
+    if (!data.ok) throw new Error(data.error || "calendar error");
+    months[offset] = data;
+  }
+  return months[offset];
+}
+// A day's data comes from any loaded month whose grid includes it (grids overlap at the edges).
+function dayData(d) {
+  for (const m of Object.values(months)) if (m.weeks.some(w => w.includes(d))) return { events: m.events[d] || [], done: m.done[d] || [] };
+  return { events: [], done: [] };
+}
+// Load only months whose grid isn't already loaded (a month's grid covers the edge days of its neighbours).
+const covered = d => Object.values(months).some(m => m.weeks.some(w => w.includes(d)));
+async function ensure(dates) { await Promise.all([...new Set(dates.filter(d => !covered(d)).map(offsetOf))].map(load)); }
+const sortEv = (a, b) => (a.start || "").localeCompare(b.start || "");
+
+async function render() {
+  document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.v === state.view));
+  for (const v of ["Month", "Week", "Day"]) $("v" + v).hidden = state.view !== v.toLowerCase();
+  try {
+    if (state.view === "month") { await load(state.offset); renderMonth(); }
+    else if (state.view === "week") { await ensure([state.week, addDays(state.week, 6)]); renderWeek(); }
+    else { await ensure([state.day]); renderDay(); }
+  } catch (e) {
+    const v = $("v" + state.view[0].toUpperCase() + state.view.slice(1));
+    v.replaceChildren(el("div", "msg", "Couldn't load the calendar: " + e.message));
+  }
+}
+
+function renderMonth() {
+  const M = months[state.offset];
+  $("title").textContent = M.month;
+  $("prev").disabled = state.offset <= -12; $("next").disabled = state.offset >= 12;
+  const v = $("vMonth"); v.replaceChildren();
+  const dow = el("div", "dow"); "SMTWTFS".split("").forEach(c => dow.append(el("div", "", c))); v.append(dow);
+  const g = el("div", "mgrid");
+  for (const week of M.weeks) for (const d of week) {
+    const evs = M.events[d] || [], done = M.done[d] || [], c = el("div", "mcell");
+    if (+d.slice(5, 7) !== M.month_index) c.classList.add("out");
+    if (d === TODAY) c.classList.add("today"); else if (d < TODAY) c.classList.add("past");
+    if (week[0] === state.week) c.classList.add("sel");
+    c.append(el("div", "n", String(+d.slice(8))));
+    const dots = el("div", "dots");
+    ["appt", "block", "task"].forEach(k => { if (evs.some(e => e.kind === k)) { const i = el("i"); i.style.background = `var(--${k})`; dots.append(i); } });
+    c.append(dots);
+    const top = evs.find(e => e.all_day) || evs.filter(e => e.kind === "appt").sort(sortEv)[0];
+    if (top) c.append(el("div", "mini" + (top.kind === "appt" ? "" : " blk"), top.title.replace(/^Golf - /, "⛳ ")));
+    if (done.length) c.append(el("div", "donec", "✓ " + done.length));
+    c.onclick = () => { state.week = sunday(d); state.day = d; state.view = "week"; render(); };
+    g.append(c);
+  }
+  v.append(g, el("div", "hint", "Tap a day to open its week."));
+}
+
+function renderWeek() {
+  const s = state.week, e = addDays(s, 6);
+  $("title").textContent = `${fmt(s, { month: "short", day: "numeric" })} – ${fmt(e, s.slice(5, 7) === e.slice(5, 7) ? { day: "numeric" } : { month: "short", day: "numeric" })}`;
+  $("prev").disabled = offsetOf(addDays(s, -1)) < -12; $("next").disabled = offsetOf(addDays(e, 1)) > 12;
+  const v = $("vWeek"); v.replaceChildren(); v.style.cssText = "display:flex;flex-direction:column;gap:8px";
+  for (let i = 0; i < 7; i++) {
+    const d = addDays(s, i), { events: evs, done } = dayData(d), card = el("div", "wday");
+    if (d === TODAY) card.classList.add("today"); else if (d < TODAY) card.classList.add("past");
+    const h = el("div", "wh");
+    h.append(el("b", "", fmt(d, { weekday: "short" })), el("span", "", fmt(d, { month: "short", day: "numeric" }) + (d === TODAY ? " · today" : "")), el("span", "go", "day ›"));
+    h.onclick = () => { state.day = d; state.view = "day"; render(); };
+    card.append(h);
+    evs.filter(x => x.all_day).forEach(x => card.append(el("div", "allday " + x.kind, x.title)));
+    evs.filter(x => !x.all_day && x.kind !== "task").sort(sortEv).forEach(x => {
+      const r = el("div", "ev " + x.kind); r.append(el("div", "t", range(x)));
+      const t = el("div"); t.append(el("div", "ti", x.title)); if (x.location) t.append(el("div", "loc", "📍 " + x.location));
+      r.append(t); card.append(r);
+    });
+    const tasks = evs.filter(x => x.kind === "task" && !x.all_day);
+    if (tasks.length) { const tk = el("div", "tasks"); tasks.forEach(x => tk.append(el("span", "", x.title))); card.append(tk); }
+    done.forEach(x => card.append(el("div", "done", x)));
+    if (!evs.length && !done.length) card.append(el("div", "empty", "Nothing scheduled"));
+    v.append(card);
+  }
+}
+
+function renderDay() {
+  const d = state.day, { events: evs, done } = dayData(d);
+  $("title").textContent = fmt(d, { weekday: "long", month: "short", day: "numeric" });
+  $("prev").disabled = offsetOf(addDays(d, -1)) < -12; $("next").disabled = offsetOf(addDays(d, 1)) > 12;
+  const v = $("vDay"); v.replaceChildren(); v.style.cssText = "display:flex;flex-direction:column;gap:10px";
+  evs.filter(x => x.all_day).forEach(x => v.append(el("div", "allday " + x.kind, x.title)));
+  const timed = evs.filter(x => !x.all_day && x.kind !== "task");
+  const first = Math.min(7, ...timed.map(x => Math.floor(mins(x.start) / 60)));
+  const last = Math.max(23, ...timed.map(x => Math.ceil(mins(x.end) / 60)));
+  const PX = 46, hours = last - first;
+  const tl = el("div", "timeline"); tl.style.height = (hours * PX + 16) + "px";
+  for (let h = 0; h <= hours; h++) { const r = el("div", "hr"); r.style.top = (8 + h * PX) + "px"; r.append(el("span", "", clock(`${(first + h) % 24}:00`))); tl.append(r); }
+  timed.forEach(x => {
+    const s = mins(x.start), e = Math.max(mins(x.end), s + 15), b = el("div", "blk " + x.kind);
+    b.style.top = (8 + (s / 60 - first) * PX) + "px"; b.style.height = Math.max(30, (e - s) / 60 * PX - 3) + "px";
+    b.append(el("b", "", x.title), el("small", "", range(x) + (x.location ? " · " + x.location : "")));
+    tl.append(b);
+  });
+  if (d === TODAY) {
+    const n = new Date(), m = n.getHours() * 60 + n.getMinutes();
+    if (m / 60 >= first && m / 60 <= last) { const line = el("div", "nowline"); line.style.top = (8 + (m / 60 - first) * PX) + "px"; tl.append(line); }
+  }
+  v.append(tl);
+  const tasks = evs.filter(x => x.kind === "task");
+  if (tasks.length || done.length) {
+    const c = el("div", "card"); c.append(el("h3", "", d < TODAY ? "Tasks & done" : "To do"));
+    if (tasks.length) { const tk = el("div", "tasks"); tasks.forEach(x => tk.append(el("span", "", x.title))); c.append(tk); }
+    done.forEach(x => c.append(el("div", "done", x)));
+    v.append(c);
+  }
+}
+
+function step(n) {
+  if (state.view === "month") state.offset += n;
+  else if (state.view === "week") state.week = addDays(state.week, 7 * n);
+  else { state.day = addDays(state.day, n); state.week = sunday(state.day); }
+  render();
+}
+$("prev").onclick = () => { if (!$("prev").disabled) step(-1); };
+$("next").onclick = () => { if (!$("next").disabled) step(1); };
+$("today").onclick = () => { state.day = TODAY; state.week = sunday(TODAY); state.offset = 0; render(); };
+document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
+  state.view = b.dataset.v;
+  if (state.view === "month") state.offset = offsetOf(state.week);
+  render();
+});
+let sx = null;
+document.addEventListener("touchstart", e => { sx = e.touches[0].clientX; }, { passive: true });
+document.addEventListener("touchend", e => {
+  if (sx == null) return;
+  const dx = e.changedTouches[0].clientX - sx; sx = null;
+  if (Math.abs(dx) > 60) (dx < 0 ? $("next") : $("prev")).click();
+});
+
+(async () => {
+  const m = await load(0).catch(e => { $("vWeek").replaceChildren(el("div", "msg", "Couldn't load the calendar: " + e.message)); });
+  if (!m) return;
+  TODAY = m.today; state.day = TODAY; state.week = sunday(TODAY);
+  render();
+})();
+// Refresh when the page comes back to the foreground (events can change from chat).
+document.addEventListener("visibilitychange", () => { if (!document.hidden && TODAY) { for (const k in months) delete months[k]; render(); } });
+</script>
+</body>
+</html>

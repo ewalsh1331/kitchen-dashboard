@@ -111,6 +111,9 @@ health_api.register(app, _credentials)
 import weekly_api  # weekly report pages (built Sundays by tools/weekly_report.py)
 weekly_api.register(app)
 
+import calendar_api  # phone calendar: month / week / day (read-only)
+calendar_api.register(app, _credentials)
+
 
 if __name__ == "__main__":
     app.run(host="127.0.0.1", port=CONFIG.get("port", 8080))
