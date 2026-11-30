@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Schedule the weekly report for Sundays 8:15 AM (after the 8:00 fitness sync adds Saturday's data),
 # and make the dashboard reachable from Eric's own devices over Tailscale (tailnet only, not public):
-#   https://kitchen-pi.<tailnet>.ts.net:8443/weekly
+#   http://100.93.225.51:8081/weekly (Tailscale IP; any page of the dashboard works the same way)
 set -eu
 APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 U=~/.config/systemd/user
@@ -31,6 +31,8 @@ EOF
 
 systemctl --user daemon-reload
 systemctl --user enable --now weekly-report.timer
-# Tailnet-only HTTPS proxy to the dashboard (port 443 stays the public connector Funnel).
-tailscale serve --bg --https=8443 http://127.0.0.1:8080
+# Tailnet-only TCP forward to the dashboard by the Pi's Tailscale IP: http://100.93.225.51:8081/weekly
+# (The https://<name>.ts.net:8443 form failed on Eric's iPhone: its DNS resolved the name publicly to the
+# Funnel ingress, which only serves 443. Port 443 stays the public connector Funnel.)
+tailscale serve --bg --tcp=8081 tcp://127.0.0.1:8080
 systemctl --user list-timers weekly-report.timer --no-pager

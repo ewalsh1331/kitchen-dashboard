@@ -26,7 +26,7 @@
   ],
   "workout_log_remote": "onedrive:Documents/Claude/Fitness_Program_Log.xlsx",
   "ntfy_topic": "kitchen-pi-c6a413e636684778",
-  "weekly_report_url": "https://kitchen-pi.tail23768e.ts.net:8443/weekly",
+  "weekly_report_url": "http://100.93.225.51:8081/weekly",
   "weekly_goals": {
     "lifts": 3,
     "intensity_minutes": 150,
