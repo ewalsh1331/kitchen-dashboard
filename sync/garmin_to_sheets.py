@@ -294,9 +294,13 @@ def get_garmin_data(client: Garmin, target_date: str) -> dict:
     # --- Hydration --------------------------------------------------------------
     row["hydration_ml"] = hydration.get("valueInML")
 
-    # --- Body Composition (only if you use a Garmin smart scale) ---------------
-    row["weight_grams"] = body_comp.get("weight")
-    row["body_fat_percent"] = body_comp.get("bodyFat")
+    # --- Body Composition (Garmin scale or weight typed into Garmin Connect) ----
+    # get_body_composition returns {"dateWeightList": [...], "totalAverage": {...}};
+    # for a single day, totalAverage is that day's weight (average if weighed twice).
+    # (The old top-level .get("weight") never matched, so weight was always blank.)
+    avg = body_comp.get("totalAverage") or {} if isinstance(body_comp, dict) else {}
+    row["weight_grams"] = body_comp.get("weight") or avg.get("weight")
+    row["body_fat_percent"] = body_comp.get("bodyFat") or avg.get("bodyFat")
 
     return row
 
