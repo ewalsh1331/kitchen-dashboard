@@ -101,6 +101,7 @@ Reply with one line confirming where it went.
 
 - `app.py`: Flask server on port 8080, reads Google directly. `static/index.html`: the full-screen page. `config.json`: settings.
 - Screens rotate (`config.json` → `rotation`): day screen (`static/index.html`, data `today_api.py`) → Health (`static/health.html`, data `health_api.py`: Oura + Garmin charts with 60-day "your range" bands, last 7 days, golf card for 3 days after a real round) → month (`static/month.html`).
+- Weekly report (since 2026-11-30): `tools/weekly_report.py build [--end SAT] [--notify]` makes `data/weekly/YYYY-MM-DD.html` (Sun–Sat week, named by its Saturday): goals + streaks, focus for next week, 4-week trends, training, strength bests/stalls (workout log), sleep & recovery, activity, day by day, golf, weight, pending list. Served at `/weekly` (`weekly_api.py`); Eric opens it at `https://kitchen-pi.tail23768e.ts.net:8443/weekly` (Tailscale serve, tailnet only). Timer `weekly-report` runs Sundays 8:15 AM with an ntfy push (`deploy/run_weekly_report.sh`, log `data/weekly_report.log`). Goals live in `config.json` → `weekly_goals`.
 - After editing the server or page, run `bash deploy/refresh-screen.sh` to restart the service and reopen the browser.
 - Before larger changes, commit: `git add -A && git commit -m "..."`. If something breaks, `git diff` / `git checkout -- FILE` to recover.
 - Never print, copy or commit `token.json` or `client_secret.json`.

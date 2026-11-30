@@ -108,6 +108,9 @@ today_api.register(app, _credentials)
 import health_api  # health screen: sleep, recovery, readiness, training, golf
 health_api.register(app, _credentials)
 
+import weekly_api  # weekly report pages (built Sundays by tools/weekly_report.py)
+weekly_api.register(app)
+
 
 if __name__ == "__main__":
     app.run(host="127.0.0.1", port=CONFIG.get("port", 8080))

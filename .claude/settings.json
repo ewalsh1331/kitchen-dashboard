@@ -26,6 +26,7 @@
       "Bash(.venv/bin/python tools/workout.py fill-date:*)",
       "Bash(.venv/bin/python tools/workout.py clear-row:*)",
       "Bash(.venv/bin/python tools/workout.py rename:*)",
+      "Bash(.venv/bin/python tools/weekly_report.py build:*)",
       "Bash(.venv/bin/python tools/workout.py set-date:*)",
       "Bash(voice/.venv/bin/python voice/assistant.py:*)",
       "Bash(voice/.venv/bin/python voice/wake_test.py:*)",
