@@ -5,6 +5,7 @@
 #   bash deploy/checkin.sh --test   # sends a test notification only
 set -uo pipefail
 cd "$(dirname "$0")/.."
+source ~/.claude-checkin-token 2>/dev/null
 CLAUDE="$HOME/.local/bin/claude"
 TOPIC=$(.venv/bin/python -c "import json;print(json.load(open('config.json'))['ntfy_topic'])")
 CLICK="https://claude.ai/code"
