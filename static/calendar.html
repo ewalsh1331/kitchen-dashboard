@@ -46,6 +46,21 @@
   .mcell .mini.mblk { color:var(--block); }   /* not ".blk": that's the day timeline's absolutely-positioned block */
   .mcell .donec { font-size:10px; color:var(--done); font-weight:700; }
   .hint { font-size:12px; color:var(--muted); text-align:center; margin-top:10px; }
+  /* Option A: full-height month with event names */
+  #vMonth { display:flex; flex-direction:column; gap:4px; height:calc(100dvh - var(--top, 190px) - 16px); min-height:520px; }
+  #vMonth .mgrid { flex:1; grid-auto-rows:1fr; min-height:0; gap:3px; }
+  #vMonth .mcell { min-height:0; align-items:stretch; padding:3px 3px 2px; gap:2px; overflow:hidden; border-radius:7px; position:relative; }
+  #vMonth .mcell .n { width:auto; height:auto; font-size:12px; justify-content:start; padding:1px 2px; border-radius:5px; align-self:flex-start; }
+  #vMonth .mcell.today .n { padding:1px 5px; }
+  .ln { font-size:10px; line-height:1.2; flex:none; padding-left:3px; border-left:2px solid var(--c); color:var(--fg);
+        display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; letter-spacing:-0.01em; }
+  .ln.appt { --c:var(--appt); color:var(--appt); font-weight:650; } .ln.block { --c:var(--block); } .ln.other { --c:var(--other); }
+  .ln.ad { border-left:0; padding:0 3px; border-radius:3px; background:var(--block-bg); color:var(--block); font-weight:650; }
+  .ln.ad.appt { background:var(--appt-bg); color:var(--appt); }
+  .ln.tk { --c:var(--task); color:var(--muted); }
+  .ln.more { border-left:0; color:var(--muted); padding-left:2px; }
+  .mfoot { position:absolute; right:3px; top:3px; font-size:9.5px; font-weight:700; color:var(--done); }
+  @media (orientation: landscape) { #vMonth { min-height:360px; } .ln { font-size:11px; } }
   .wday { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:10px 12px; display:flex; flex-direction:column; gap:7px; }
   .wday.today { border-color:var(--now); box-shadow:0 0 0 1px var(--now) inset; }
   .wday.past { opacity:.72; }
@@ -92,7 +107,7 @@
 <script>
 const months = {};             // offset -> /api/calendar data
 let TODAY = null;
-const state = { view: "week", offset: 0, week: null, day: null };
+const state = { view: "month", offset: 0, week: null, day: null };   // opens on the full-height month
 
 const $ = id => document.getElementById(id);
 const el = (t, c, txt) => { const e = document.createElement(t); if (c) e.className = c; if (txt != null) e.textContent = txt; return e; };
@@ -130,7 +145,7 @@ async function render() {
   document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.v === state.view));
   for (const v of ["Month", "Week", "Day"]) $("v" + v).hidden = state.view !== v.toLowerCase();
   try {
-    if (state.view === "month") { await load(state.offset); renderMonth(); }
+    if (state.view === "month") { await load(state.offset); setTop(); renderMonth(); }
     else if (state.view === "week") { await ensure([state.week, addDays(state.week, 6)]); renderWeek(); }
     else { await ensure([state.day]); renderDay(); }
   } catch (e) {
@@ -146,23 +161,47 @@ function renderMonth() {
   const v = $("vMonth"); v.replaceChildren();
   const dow = el("div", "dow"); "SMTWTFS".split("").forEach(c => dow.append(el("div", "", c))); v.append(dow);
   const g = el("div", "mgrid");
+  const cells = [];
   for (const week of M.weeks) for (const d of week) {
     const evs = M.events[d] || [], done = M.done[d] || [], c = el("div", "mcell");
     if (+d.slice(5, 7) !== M.month_index) c.classList.add("out");
     if (d === TODAY) c.classList.add("today"); else if (d < TODAY) c.classList.add("past");
-    if (week[0] === state.week) c.classList.add("sel");
     c.append(el("div", "n", String(+d.slice(8))));
-    const dots = el("div", "dots");
-    ["appt", "block", "task"].forEach(k => { if (evs.some(e => e.kind === k)) { const i = el("i"); i.style.background = `var(--${k})`; dots.append(i); } });
-    c.append(dots);
-    const top = evs.find(e => e.all_day) || evs.filter(e => e.kind === "appt").sort(sortEv)[0];
-    if (top) c.append(el("div", "mini" + (top.kind === "appt" ? "" : " mblk"), /^Golf\b/.test(top.title) ? "⛳ Golf" : top.title));
-    if (done.length) c.append(el("div", "donec", "✓ " + done.length));
+    if (done.length) c.append(el("div", "mfoot", "✓" + done.length));
+    // All-day first, then appointments, then blocks (by time); same-day chores collapse to one grey line.
+    evs.filter(e => e.all_day).forEach(e => c.append(el("div", "ln ad " + e.kind, short(e.title))));
+    evs.filter(e => !e.all_day && e.kind === "appt").sort(sortEv).forEach(e => c.append(el("div", "ln appt", short(e.title))));
+    evs.filter(e => !e.all_day && e.kind !== "appt" && e.kind !== "task").sort(sortEv).forEach(e => c.append(el("div", "ln " + e.kind, short(e.title))));
+    const tasks = evs.filter(e => e.kind === "task");
+    if (tasks.length) c.append(el("div", "ln tk", `☐ ${tasks.length}`));
     c.onclick = () => { state.week = sunday(d); state.day = d; state.view = "week"; render(); };
-    g.append(c);
+    g.append(c); cells.push(c);
   }
   v.append(g, el("div", "hint", "Tap a day to open its week."));
+  requestAnimationFrame(() => cells.forEach(fit));
 }
+// Short names so more fits in a phone-sized day.
+function short(t) {
+  if (/^Golf\b/.test(t)) return "⛳ " + (/X-Golf|[Ss]imulator/.test(t) ? "Sim" : "Golf");
+  if (/^Flight\b/.test(t)) return "✈ " + (t.match(/(\w{3}) →/) ? "Flight" : "Flight");
+  const map = { "Work (In-Office)": "Office", "Work (Remote)": "Remote", "Weekly review": "Review", "Water Plants": "Plants",
+                "Wipe Kitchen/Stove": "Kitchen", "Clean Bathroom": "Bathroom", "Workout Laundry": "Gym laundry" };
+  return map[t] || t.replace(/^Task: /, "").replace(/^Off – /, "Off: ").replace(/ Volunteering$/, "").replace(/Gigi's Playhouse/, "Gigi's");
+}
+// Show the lines that fit; the rest become "+N".
+function fit(cell) {
+  const lines = [...cell.querySelectorAll(".ln")];
+  let hidden = 0;
+  while (cell.scrollHeight > cell.clientHeight + 1 && lines.length) {
+    lines.pop().remove(); hidden++;
+    let more = cell.querySelector(".ln.more");
+    if (!more) { more = el("div", "ln more"); cell.append(more); }
+    more.textContent = `+${hidden}`;
+  }
+}
+// Measure the header so the month fills exactly the rest of the screen.
+function setTop() { const s = $("vMonth"); document.documentElement.style.setProperty("--top", s.getBoundingClientRect().top + window.scrollY + "px"); }
+window.addEventListener("resize", () => { if (state.view === "month") { setTop(); render(); } });
 
 function renderWeek() {
   const s = state.week, e = addDays(s, 6);
