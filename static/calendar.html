@@ -43,9 +43,9 @@
   .dots { display:flex; gap:3px; flex-wrap:wrap; justify-content:center; }
   .dots i { width:7px; height:7px; border-radius:50%; }
   .mcell .mini { font-size:9.5px; line-height:1.15; color:var(--appt); font-weight:650; text-align:center; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:100%; }
-  .mcell .mini.blk { color:var(--block); }
+  .mcell .mini.mblk { color:var(--block); }   /* not ".blk": that's the day timeline's absolutely-positioned block */
   .mcell .donec { font-size:10px; color:var(--done); font-weight:700; }
-  .hint { font-size:12px; color:var(--muted); text-align:center; }
+  .hint { font-size:12px; color:var(--muted); text-align:center; margin-top:10px; }
   .wday { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:10px 12px; display:flex; flex-direction:column; gap:7px; }
   .wday.today { border-color:var(--now); box-shadow:0 0 0 1px var(--now) inset; }
   .wday.past { opacity:.72; }
@@ -156,7 +156,7 @@ function renderMonth() {
     ["appt", "block", "task"].forEach(k => { if (evs.some(e => e.kind === k)) { const i = el("i"); i.style.background = `var(--${k})`; dots.append(i); } });
     c.append(dots);
     const top = evs.find(e => e.all_day) || evs.filter(e => e.kind === "appt").sort(sortEv)[0];
-    if (top) c.append(el("div", "mini" + (top.kind === "appt" ? "" : " blk"), top.title.replace(/^Golf - /, "⛳ ")));
+    if (top) c.append(el("div", "mini" + (top.kind === "appt" ? "" : " mblk"), /^Golf\b/.test(top.title) ? "⛳ Golf" : top.title));
     if (done.length) c.append(el("div", "donec", "✓ " + done.length));
     c.onclick = () => { state.week = sunday(d); state.day = d; state.view = "week"; render(); };
     g.append(c);
