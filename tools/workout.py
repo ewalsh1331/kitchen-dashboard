@@ -27,6 +27,7 @@ DATA = BASE / "data"
 LOCAL = DATA / "Fitness_Program_Log.xlsx"
 STATE = DATA / ".workout_pull.json"
 BACKUPS = DATA / "backups"
+DRAFT = DATA / "in_progress_workout.json"   # a session being tracked set by set (survives restarts)
 RCLONE = shutil.which("rclone") or "/usr/bin/rclone"
 
 
@@ -201,7 +202,13 @@ def cmd_log(a):
     if not LOCAL.exists() or not STATE.exists():
         sys.exit("Run 'pull' first.")
     _check_not_future(a.date)
-    rows = json.loads(a.rows)
+    if a.rows_file:                      # a JSON list, or an in-progress draft {"done": [...]}
+        src = json.loads(Path(a.rows_file).read_text())
+        rows = src.get("done", []) if isinstance(src, dict) else src
+    elif a.rows:
+        rows = json.loads(a.rows)
+    else:
+        sys.exit("Give --rows JSON or --rows-file FILE.")
     if not isinstance(rows, list) or not rows or not all(isinstance(r, dict) and r.get("Exercise") for r in rows):
         sys.exit("--rows must be a non-empty JSON list of objects, each with an 'Exercise'.")
     date = dt.datetime.strptime(a.date, "%Y-%m-%d")
@@ -255,8 +262,12 @@ def cmd_log(a):
 
     wb.calculation.fullCalcOnLoad = True  # openpyxl drops cached formula results; Excel recomputes on open
     wb.save(LOCAL)
+    cleared = None
+    if a.rows_file and Path(a.rows_file).resolve() == DRAFT.resolve():
+        DRAFT.unlink()                   # the in-progress draft is now in the log
+        cleared = str(DRAFT)
     print(json.dumps({"saved": str(LOCAL), "title_row": last + 2, "exercise_rows": added,
-                      "next": "review, then 'push' to upload"}, indent=2))
+                      "draft_cleared": cleared, "next": "review, then 'push' to upload"}, indent=2))
 
 
 def cmd_track(a):
@@ -410,7 +421,9 @@ def main():
     lg.set_defaults(fn=cmd_log)
     lg.add_argument("--date", required=True, help="YYYY-MM-DD")
     lg.add_argument("--week", required=True); lg.add_argument("--day", required=True)
-    lg.add_argument("--rows", required=True, help="JSON list of row objects keyed by column name")
+    lg.add_argument("--rows", help="JSON list of row objects keyed by column name")
+    lg.add_argument("--rows-file", help=f"read rows from a JSON file instead (a list, or a draft with 'done'); "
+                                        f"{DRAFT.relative_to(BASE)} is deleted after logging")
     tr = sub.add_parser("track", help="add exercise names to the Progress tab (local file; then push)")
     tr.set_defaults(fn=cmd_track); tr.add_argument("exercises", nargs="+")
     fd = sub.add_parser("fill-date", help="fill blank Date cells in Workout Log rows, e.g. --rows 2-8")
