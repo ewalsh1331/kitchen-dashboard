@@ -9,7 +9,11 @@ Examples (run from ~/kitchen-dashboard):
   .venv/bin/python tools/workout.py show "Workout Log" --last 15
   .venv/bin/python tools/workout.py show "Workout Templates" --find "Pull"
   .venv/bin/python tools/workout.py day "Pull #1"           # template + last logged session
-  .venv/bin/python tools/workout.py log --date 2026-11-02 --week "Week 1" --day "Legs #1" --rows '[{"Exercise": "RDL", ...}]'
+  .venv/bin/python tools/workout.py log --date 2026-11-02 --round 2 --day "Legs #1" --rows '[{"Exercise": "RDL", ...}]'
+  .venv/bin/python tools/workout.py use-rounds              # one-time: Week column -> Round (done 2026-12-09)
+
+Rounds: one round = one pass through all 8 program days (Pull #1 ... Arms & Weak Points #2).
+Block 1 is 5 rounds, then Block 2. (The column used to be called "Week"; --week still works.)
   .venv/bin/python tools/workout.py push                    # upload edits (guarded)
 """
 import argparse
@@ -28,6 +32,16 @@ LOCAL = DATA / "Fitness_Program_Log.xlsx"
 STATE = DATA / ".workout_pull.json"
 BACKUPS = DATA / "backups"
 DRAFT = DATA / "in_progress_workout.json"   # a session being tracked set by set (survives restarts)
+
+
+def round_label(v) -> str:
+    """'2', 'Round 2', 'Week 2' -> 'Round 2'."""
+    digits = "".join(ch for ch in str(v) if ch.isdigit())
+    return f"Round {digits}" if digits else str(v)
+
+
+def round_of(row: dict):
+    return row.get("Round", row.get("Week"))
 RCLONE = shutil.which("rclone") or "/usr/bin/rclone"
 
 
@@ -156,22 +170,22 @@ def cmd_day(a):
         sys.exit(f"No template day matching '{a.name}'. Days: {sorted({k[1] for k in days})}")
     block, day = matches[0]
 
-    # Log: group rows of this day into sessions (by Week + Date, in sheet order).
+    # Log: group rows of this day into sessions (by Round + Date, in sheet order).
     sessions = []
     for n, row in _table(wb["Workout Log"]):
         if want not in str(row.get("Day", "")).lower() or "Exercise" not in row:
             continue
-        key = (row.get("Week"), row.get("Date"))
+        key = (round_of(row), row.get("Date"))
         if not sessions or sessions[-1]["key"] != key:
             sessions.append({"key": key, "rows": []})
-        sessions[-1]["rows"].append({"_row": n, **{k: v for k, v in row.items() if k not in ("Week", "Day", "Date", "Video")}})
+        sessions[-1]["rows"].append({"_row": n, **{k: v for k, v in row.items() if k not in ("Round", "Week", "Day", "Date", "Video")}})
 
     last = sessions[-1] if sessions else None
     print(json.dumps({
         "block": block, "day": day,
         "exercises": days[(block, day)],
-        "sessions_logged": [{"week": s["key"][0], "date": s["key"][1], "exercises": len(s["rows"])} for s in sessions],
-        "last_session": {"week": last["key"][0], "date": last["key"][1], "rows": last["rows"]} if last else None,
+        "sessions_logged": [{"round": s["key"][0], "date": s["key"][1], "exercises": len(s["rows"])} for s in sessions],
+        "last_session": {"round": last["key"][0], "date": last["key"][1], "rows": last["rows"]} if last else None,
     }, indent=2, default=str))
 
 
@@ -244,13 +258,15 @@ def cmd_log(a):
     style_row(r, "blank")
     r += 1
     style_row(r, "title")
-    for k, v in (("Date", date), ("Week", a.week), ("Day", a.day)):
+    rcol = "Round" if "Round" in col else "Week"
+    rnd = round_label(a.round) if rcol == "Round" else a.round
+    for k, v in (("Date", date), (rcol, rnd), ("Day", a.day)):
         ws.cell(r, col[k]).value = v
     added = []
     for row in rows:
         r += 1
         style_row(r, "exercise")
-        for k, v in {"Date": date, "Week": a.week, "Day": a.day, **row}.items():
+        for k, v in {"Date": date, rcol: rnd, "Day": a.day, **row}.items():
             ws.cell(r, col[k]).value = v
         added.append(r)
 
@@ -386,6 +402,36 @@ def cmd_rename(a):
     print(json.dumps({"renamed": a.old, "to": a.new, **changed, "next": "push to upload"}, indent=2))
 
 
+def cmd_use_rounds(a):
+    """One-time: rename the Workout Log 'Week' column to 'Round' and relabel 'Week N' values as 'Round N'.
+    Keeps an Excel table's column name in sync so Excel doesn't 'repair' the file."""
+    from openpyxl import load_workbook
+    if not LOCAL.exists() or not STATE.exists():
+        sys.exit("Run 'pull' first.")
+    wb = load_workbook(LOCAL)
+    ws = wb["Workout Log"]
+    header = [c.value for c in ws[1]]
+    if "Round" in header:
+        sys.exit("Already uses 'Round'. Nothing changed.")
+    if "Week" not in header:
+        sys.exit(f"No 'Week' column. Columns: {header}")
+    c = header.index("Week") + 1
+    ws.cell(1, c).value = "Round"
+    for t in ws.tables.values():
+        for tc in t.tableColumns:
+            if tc.name == "Week":
+                tc.name = "Round"
+    changed = 0
+    for r in range(2, ws.max_row + 1):
+        v = ws.cell(r, c).value
+        if isinstance(v, str) and v.strip().lower().startswith("week"):
+            ws.cell(r, c).value = round_label(v)
+            changed += 1
+    wb.calculation.fullCalcOnLoad = True
+    wb.save(LOCAL)
+    print(json.dumps({"renamed_column": "Week -> Round", "cells_relabeled": changed, "next": "push to upload"}, indent=2))
+
+
 def cmd_clear_row(a):
     """Clear the values (and links) in one row, only if column A matches --expect."""
     from openpyxl import load_workbook
@@ -420,7 +466,8 @@ def main():
     lg = sub.add_parser("log", help="append a session to Workout Log (local file; then push)")
     lg.set_defaults(fn=cmd_log)
     lg.add_argument("--date", required=True, help="YYYY-MM-DD")
-    lg.add_argument("--week", required=True); lg.add_argument("--day", required=True)
+    lg.add_argument("--round", "--week", dest="round", required=True, help="program round, e.g. 2 or 'Round 2'")
+    lg.add_argument("--day", required=True)
     lg.add_argument("--rows", help="JSON list of row objects keyed by column name")
     lg.add_argument("--rows-file", help=f"read rows from a JSON file instead (a list, or a draft with 'done'); "
                                         f"{DRAFT.relative_to(BASE)} is deleted after logging")
@@ -432,6 +479,7 @@ def main():
     sd.set_defaults(fn=cmd_set_date); sd.add_argument("--rows", required=True)
     sd.add_argument("--from", dest="from_date", required=True); sd.add_argument("--date", required=True)
     sd.add_argument("--day", required=True)
+    sub.add_parser("use-rounds", help="one-time: Workout Log 'Week' column -> 'Round'").set_defaults(fn=cmd_use_rounds)
     rn = sub.add_parser("rename", help='rename an exercise in Workout Log + Progress, e.g. rename "Old Name" "New Name"')
     rn.set_defaults(fn=cmd_rename); rn.add_argument("old"); rn.add_argument("new")
     cr = sub.add_parser("clear-row", help="clear one row's values if column A matches --expect")

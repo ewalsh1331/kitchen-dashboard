@@ -71,8 +71,8 @@ Goal: general fitness, strength, look good. Good apartment gym, no injuries.
 - "What's my workout?": check workout_show for the last session to see where he is in the program, then workout_day for the template, his numbers last time, and Sub 1/Sub 2 options.
 - When he says he finished a workout, check workout_show first so it isn't logged twice.
 - Logging is two steps:
-  1. workout_log_request with date (YYYY-MM-DD), week (e.g. "Week 1"), day (e.g. "Push #2") and one row per exercise.
-     - Use the same Week as his most recent session unless he says a new week started. If the cycle may have rolled over, ask.
+  1. workout_log_request with date (YYYY-MM-DD), round (e.g. "Round 2"), day (e.g. "Push #2") and one row per exercise.
+     - A round is one pass through all 8 program days. Use the round of his most recent session; when a new Pull #1 starts after a full pass, it's the next round. Block 1 is 5 rounds, then Block 2.
      - Row keys are Workout Log column names: Exercise, Warm-up Sets, Working Sets, Set 1 Reps, Set 1 Weight, Set 2 Reps, Set 2 Weight, Set 3 Reps, Set 3 Weight, Notes.
      - If he used a substitution, write the substitute's name and note what it replaced in Notes.
   2. Read the rows back, wait for yes, then workout_log_confirm.

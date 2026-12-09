@@ -276,9 +276,11 @@ def workout_show(tab: str = "Workout Log", last: int = 15, find: str = "") -> ob
 
 
 @mcp.tool()
-def workout_log_request(week: str, day: str, rows: list[dict], date: str = "") -> object:
+def workout_log_request(round: str, day: str, rows: list[dict], date: str = "") -> object:
     """Step 1 of logging a workout. date YYYY-MM-DD = the day the workout happened, in Chicago
-    time (leave empty for today in Chicago). week like 'Week 3', day like 'Push #2'.
+    time (leave empty for today in Chicago). round like 'Round 2' (one round = one pass through
+    all 8 program days; use the round of his latest session, +1 once a new Pull #1 starts a pass).
+    day like 'Push #2'.
     rows: one object per exercise, keyed by Workout Log column names (see workout_show).
     Nothing is written. Read the rows back (including the date) and ask Eric for a yes."""
     if not rows:
@@ -291,8 +293,8 @@ def workout_log_request(week: str, day: str, rows: list[dict], date: str = "") -
     if d > today:
         return {"error": f"{d} is after today in Chicago ({today}). Use the day the workout happened."}
     date = d.isoformat()
-    code = new_code("workout", date=date, week=week, day=day, rows=rows)
-    return {"would_log": {"date": date, "week": week, "day": day, "rows": rows},
+    code = new_code("workout", date=date, round=round, day=day, rows=rows)
+    return {"would_log": {"date": date, "round": round, "day": day, "rows": rows},
             "confirm_code": code,
             "next": "Read the rows back. Only after Eric says yes, call workout_log_confirm with the code."}
 
@@ -306,7 +308,7 @@ def workout_log_confirm(code: str) -> object:
     steps = {"pull": run("workout", "pull")}
     if isinstance(steps["pull"], dict) and "error" in steps["pull"]:
         return {"error": "Download failed; nothing was logged.", "steps": steps}
-    steps["log"] = run("workout", "log", "--date", entry["date"], "--week", entry["week"],
+    steps["log"] = run("workout", "log", "--date", entry["date"], "--round", entry["round"],
                        "--day", entry["day"], "--rows", json.dumps(entry["rows"]))
     if isinstance(steps["log"], dict) and "error" in steps["log"]:
         return {"error": "Logging failed; nothing was uploaded.", "steps": steps}
