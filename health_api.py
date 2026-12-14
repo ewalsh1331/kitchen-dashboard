@@ -53,6 +53,12 @@ def nz(v):
     return x if x else None
 
 
+def day_steps(o_row, g_row):
+    """Oura steps (Eric's preference), unless Garmin is 1.5x+ higher: the ring was off or charging."""
+    o, g = nz((o_row or {}).get("Steps")), nz((g_row or {}).get("Steps"))
+    return g if g and (o is None or g > 1.5 * o) else o
+
+
 def pct(vals, p):
     vals = sorted(v for v in vals if v is not None)
     if len(vals) < 5:
@@ -257,7 +263,7 @@ def build_health(creds_fn):
             active += 1
         wtype = "Weekend" if day.weekday() >= 5 else work.get(d, "")
         week.append({"date": d, "label": day.strftime("%a ") + str(day.day), "type": wtype, "chips": chips,
-                     "steps": int(num(oura.get(d, {}).get("Steps")) or 0)})
+                     "steps": int(day_steps(oura.get(d), garmin.get(d)) or 0)})
 
     o_hrv, g_hrv = nz(L.get("Sleep Avg HRV (ms)")), nz(G.get("HRV Overnight Avg (ms)"))
 

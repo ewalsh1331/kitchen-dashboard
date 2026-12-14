@@ -56,6 +56,12 @@ def nz(v):
     return x if x else None
 
 
+def day_steps(o_row, g_row):
+    """Oura steps (Eric's preference), unless Garmin is 1.5x+ higher: the ring was off or charging."""
+    o, g = nz((o_row or {}).get("Steps")), nz((g_row or {}).get("Steps"))
+    return g if g and (o is None or g > 1.5 * o) else o
+
+
 def mean(vals):
     v = [x for x in vals if x is not None]
     return st.mean(v) if v else None
@@ -159,6 +165,7 @@ def best_set(rec):
 def week_stats(days, oura, garmin, acts, log):
     o = [oura.get(d, {}) for d in days]
     g = [garmin.get(d, {}) for d in days]
+    steps = [day_steps(a, b) for a, b in zip(o, g)]
     sleep_h = [num(r.get("Sleep Total (sec)")) / 3600 if (num(r.get("Sleep Total (sec)")) or 0) >= 3600 else None for r in o]
     weights = [num(r.get("Weight (g)")) / LB if nz(r.get("Weight (g)")) else None for r in g]
     wk_acts = [a for a in acts if a.get("Date", "")[:10] in days]
@@ -175,10 +182,10 @@ def week_stats(days, oura, garmin, acts, log):
         e["dist"] += (num(a.get("Distance (m)")) or 0) if key == "Running" else 0
     vo2 = [nz(r.get("VO2 Max (Running)")) for r in g]
     return {
-        "steps": mean([nz(r.get("Steps")) for r in o]),
+        "steps": mean(steps),
         "steps_g": mean([nz(r.get("Steps")) for r in g]),
-        "steps_total": sum(nz(r.get("Steps")) or 0 for r in o),
-        "low_step_days": [d for d, r in zip(days, o) if nz(r.get("Steps")) is not None and nz(r.get("Steps")) < 8000],
+        "steps_total": sum(x or 0 for x in steps),
+        "low_step_days": [d for d, x in zip(days, steps) if x is not None and x < 8000],
         "active_cal": mean([nz(r.get("Calories Active")) for r in o]),
         "total_cal": mean([nz(r.get("Calories Total")) for r in o]),
         "total_cal_g": mean([nz(r.get("Calories Total")) for r in g]),
@@ -447,7 +454,7 @@ def render(end, s, p, trend_weeks, goals, streaks, bests, stalled, next_day, gol
         for gr in golf_wk:
             if gr["date"] == d:
                 chips.append(("c-golf", f"Golf {gr['strokes']}"))
-        st_steps = nz(oura.get(d, {}).get("Steps"))
+        st_steps = day_steps(oura.get(d), garmin.get(d))
         sc = nz(oura.get(d, {}).get("Sleep Score"))
         chip_html = "".join(f'<div class="chip {c}">{esc(t)}</div>' for c, t in chips) or '<div class="rest">rest</div>'
         cells.append(f'<div class="day"><div class="dn">{day_label(d)}</div>{chip_html}<div class="meta">'
@@ -520,10 +527,10 @@ def render(end, s, p, trend_weeks, goals, streaks, bests, stalled, next_day, gol
         <tr><td>Total burned <span class="src">OURA</span></td><td class="n">{fmt_int(s['total_cal'])}</td><td class="n">{delta(s['total_cal'], p['total_cal'], same=25)}</td></tr>
         <tr><td>Total burned <span class="src">GARMIN</span></td><td class="n">{fmt_int(s['total_cal_g'])}</td><td class="n">{delta(s['total_cal_g'], p['total_cal_g'], same=25)}</td></tr>
       </table>
-      <div class="note">Week total: {fmt_int(s['steps_total'])} steps (Oura).</div></section>
+      <div class="note">Week total: {fmt_int(s['steps_total'])} steps (Oura; Garmin on days the ring was clearly off).</div></section>
   </div>
   <section class="card" style="--c: var(--ready)"><h2>Day by day</h2><div class="days">{"".join(cells)}</div>
-    <div class="note">Steps and sleep score from Oura.</div></section>
+    <div class="note">Steps from Oura (Garmin on days the ring was clearly off); sleep score from Oura.</div></section>
   <div class="two">
     <section class="card" style="--c: var(--golf)"><h2>Golf</h2>{golf_html}</section>
     <section class="card" style="--c: var(--muted)"><h2>Weight</h2>{weight_html}</section>
