@@ -71,7 +71,7 @@ def _fetch_done(creds_fn):
     for d, names in health_api.workout_sessions().items():
         out.setdefault(d, []).extend(names)
     svc = build("sheets", "v4", credentials=creds_fn(), cache_discovery=False)
-    for a in health_api.tab(svc, "Activities"):
+    for a in health_api.activities(svc):
         d, t = a.get("Date", "")[:10], a.get("Activity Type", "")
         mins = round((health_api.num(a.get("Duration (sec)")) or 0) / 60)
         if not d or t in ("strength_training", "golf"):

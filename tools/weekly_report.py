@@ -29,6 +29,9 @@ from googleapiclient.discovery import build
 from google_auth import CONFIG, credentials
 
 BASE = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(BASE))
+from health_api import with_oura_workouts  # noqa: E402  (shared with the Health screen)
+
 TZ = ZoneInfo(CONFIG["timezone"])
 SHEET_ID = CONFIG.get("fitness_sheet_id")
 OUT_DIR = BASE / "data" / "weekly"
@@ -604,7 +607,7 @@ footer { text-align:center; margin-top:4px; }
 def build_report(end):
     sv = build("sheets", "v4", credentials=credentials(), cache_discovery=False)
     oura, garmin = by_date(tab(sv, "Oura")), by_date(tab(sv, "Garmin"))
-    acts = tab(sv, "Activities")
+    acts = with_oura_workouts(tab(sv, "Activities"), tab(sv, "Oura Workouts"))
     rounds, holes = tab(sv, "Golf Rounds"), tab(sv, "Golf Holes")
     log = load_workout_log()
 

@@ -12,6 +12,7 @@ Sources (all read-only):
 """
 import datetime as dt
 import json
+import re
 import shutil
 import statistics as st
 import subprocess
@@ -83,6 +84,44 @@ def tab(svc, name):
         return []
     head = values[0]
     return [dict(zip(head, r + [""] * (len(head) - len(r)))) for r in values[1:] if any(c.strip() for c in r)]
+
+
+def with_oura_workouts(acts, oura_wk):
+    """Garmin activities plus workouts entered by hand in the Oura app (not recorded on the watch).
+    Oura's auto-detected ones are skipped (walks, chores), and so is any that overlaps a Garmin activity."""
+    spans = []
+    for a in acts:
+        try:
+            s = dt.datetime.fromisoformat(a.get("Start Time (Local)", ""))
+        except ValueError:
+            continue
+        spans.append((s, s + dt.timedelta(seconds=num(a.get("Duration (sec)")) or 0)))
+    out = list(acts)
+    for w in oura_wk:
+        if w.get("Source") != "manual":
+            continue
+        try:
+            s = dt.datetime.fromisoformat(w.get("Start Time", "")).replace(tzinfo=None)
+            e = dt.datetime.fromisoformat(w.get("End Time", "")).replace(tzinfo=None)
+        except ValueError:
+            continue
+        if any(s < b and a0 < e for a0, b in spans):
+            continue
+        kind = w.get("Activity", "")
+        low = kind.lower()
+        typ = ("strength_training" if "strength" in low or "weight" in low else "running" if "run" in low
+               else "golf" if low == "golf" else "tennis" if "tennis" in low else "cycling" if "cycl" in low
+               else "indoor_cardio" if "cardio" in low else re.sub(r"(?<!^)([A-Z])", r"_\1", kind).lower())
+        out.append({"Date": w.get("Date", "") or s.date().isoformat(),
+                    "Activity Name": "Cardio" if typ == "indoor_cardio" else kind, "Activity Type": typ,
+                    "Start Time (Local)": s.strftime("%Y-%m-%d %H:%M:%S"),
+                    "Duration (sec)": str((e - s).total_seconds()), "Distance (m)": w.get("Distance (m)", ""),
+                    "Calories": w.get("Calories", ""), "Avg HR": "", "Max HR": "", "Source": "Oura (manual)"})
+    return out
+
+
+def activities(svc):
+    return with_oura_workouts(tab(svc, "Activities"), tab(svc, "Oura Workouts"))
 
 
 def by_date(rows, key="Date"):
@@ -200,7 +239,7 @@ def golf(rounds, holes, today):
 def build_health(creds_fn):
     svc = build("sheets", "v4", credentials=creds_fn(), cache_discovery=False)
     oura, garmin = by_date(tab(svc, "Oura")), by_date(tab(svc, "Garmin"))
-    acts = tab(svc, "Activities")
+    acts = activities(svc)
     today = dt.datetime.now(TZ).date()
     # Latest day = most recent date with Oura sleep (normally yesterday's wake-up row... or today's once synced).
     filled = sorted(d for d, r in oura.items() if nz(r.get("Sleep Score")))
