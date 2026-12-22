@@ -41,7 +41,9 @@
       "Bash(systemctl --user list-timers:*)",
       "Bash(systemctl status kitchen-dashboard:*)",
       "Bash(journalctl --user:*)",
-      "Bash(journalctl -u kitchen-dashboard:*)"
+      "Bash(journalctl -u kitchen-dashboard:*)",
+      "Write(./data/in_progress_workout.json)",
+      "Edit(./data/in_progress_workout.json)"
     ],
     "deny": [
       "Read(./token.json)",
