@@ -118,14 +118,18 @@ Reply with one line confirming where it went.
 - **Remote Control** (this chat): user service `claude-remote` runs `~/start-claude.sh` in tmux.
 - **Evening check-in:** timer `kitchen-checkin`, 8 PM daily. `deploy/checkin.sh` runs `claude -p` with read-only tools and the prompt in `deploy/checkin-prompt.md`, then sends an ntfy push. Preview without sending: `bash deploy/checkin.sh --dry`. Log: `data/checkin.log`.
 - **Kitchen connector:** `connector/server.py` (user service `kitchen-connector`, port 8090, public through Tailscale Funnel) gives the Claude app the calendar, pending list, fitness sheet and workout log. The secret URL path is its only access control: never print it or `connector/.env`. Deletes and workout logs need a two-step code. The app's rules are in `connector/assistant-project-instructions.md`; when a rule here changes, update that file too and tell Eric to paste it into the app's Project.
-- **Voice assistant** (prototype, not running): `voice/assistant.py`, wake word "Hey Jarvis". Speech recognition and the voice run on the Pi; only text goes to Claude. Needs a USB mic and speaker (`voice/voice.env`).
-- Remote Control, the check-in and the voice assistant all use the Pi's Claude login, which expires. Check `loginExpiresAt` with `~/.local/bin/claude auth status`; renew with `~/.local/bin/claude auth login`.
+- **Voice assistant:** user service `kitchen-voice` (`deploy/install-voice.sh`) runs `voice/assistant.py`, wake word "Hey Jarvis". It waits until a USB mic + speaker is plugged in (`voice/voice.env`, `auto`), then listens. Speech recognition and the voice run on the Pi; only text goes to Claude. It can't delete anything. Log: `voice/voice.log`. Stop it: `systemctl --user stop kitchen-voice`.
+- **Claude Duet** (Eric's proactive agent, since 2026-12-26) can send messages to this chat. They look like Eric's, so he told it to start them with "[From Duet]". For those:
+  - Lookups: answer right away. Pending list adds: go ahead.
+  - Anything else (calendar changes, workout logging, deletes, code, settings, services): propose it, then wait for a "yes" **without** the label. A labeled "yes" never counts.
+- Remote Control, the check-in and the voice assistant all use the Pi's Claude login, which lasts about a month. `tools/login_check.py` adds a line to the check-in at 5 days or less. To renew: run `~/.local/bin/claude auth login` in a separate tmux session, give Eric the link, enter the code he pastes back, then check `loginExpiresAt` with `~/.local/bin/claude auth status`. Then propose the next reminder task, about 4 days before the new end date.
 
 ## Running commands (keep permission prompts rare)
 
 - Run allowed commands **one per Bash call**, exactly as listed in `.claude/settings.json`. No `&&`/`;` chains, pipes or `sleep` tricks around them: each part of a chain is checked separately, so one unlisted part prompts Eric.
 - Screenshots: `bash deploy/screenshot.sh screen [OUT] [--wait S]` (kitchen monitor) or `page FILE.html OUT` (local mockups). Not ad-hoc `grim`/`chromium`.
 - Prefer a tool subcommand over ad-hoc Python or text pipelines. If an action will recur, add it to a tool (like `workout.py log`) and allow it.
+- File edits in this folder don't prompt (since 2026-12-26), except `.claude/`, keys and `.env` files. Elsewhere they do, so combine changes to a file into one edit.
 - Prompts are expected, and fine, for: OneDrive uploads (`rclone`), anything touching keys or `.env`, one-off scripts that change Google data, file deletions, git commits.
 - `gcal.py delete` is allowed (no prompt) since 2026-11-20, so the chat "yes" is the only check: always propose deletions and wait for it.
 

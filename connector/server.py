@@ -68,7 +68,7 @@ Pending list (Weekly Review): undated follow-ups go here (pending_add, no confir
 Dated follow-ups get their own task event instead.
 
 Fitness (read-only sheet): always label Garmin vs Oura for HRV, sleep, resting HR and readiness;
-never blend. Sleep/HRV rows are dated by wake-up day. Look at 7-14 day trends. Context, not
+never blend. The sheet ends yesterday; use fitness_today for today. Sleep/HRV rows are dated by wake-up day. Look at 7-14 day trends. Context, not
 directives; no medical claims. Golf shots capture about 70% of strokes.
 
 Workouts (Jeff Nippard Pure Bodybuilding PPL): workout_day shows the template and last session.
@@ -246,6 +246,14 @@ def fitness_tabs() -> object:
 def fitness_read(tab: str, last: int = 14) -> object:
     """Last N rows of a Fitness Data tab."""
     return run("fitness", "read", tab, "--last", max(1, min(int(last), 120)))
+
+
+@mcp.tool()
+def fitness_today() -> object:
+    """Today so far, live from Oura and Garmin: steps, activities and workouts, last night's sleep and HRV.
+    The sheet (fitness_read) only holds finished days, so use this for "how many steps do I have?" or
+    "did I work out today?". Partial: only as current as each device's last sync to its phone app."""
+    return run("fitness", "today")
 
 
 @mcp.tool()

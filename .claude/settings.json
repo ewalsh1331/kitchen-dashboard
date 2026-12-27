@@ -42,7 +42,16 @@
       "Bash(systemctl status kitchen-dashboard:*)",
       "Bash(journalctl --user:*)",
       "Bash(journalctl -u kitchen-dashboard:*)",
-      "Edit(./data/in_progress_workout.json)"
+      "Bash(.venv/bin/python tools/login_check.py:*)",
+      "Bash(bash deploy/checkin.sh --dry)",
+      "Edit(./**)"
+    ],
+    "ask": [
+      "Edit(./.claude/**)",
+      "Edit(./token.json)",
+      "Edit(./client_secret.json)",
+      "Edit(./**/.env)",
+      "Edit(./sync/*.json)"
     ],
     "deny": [
       "Read(./token.json)",

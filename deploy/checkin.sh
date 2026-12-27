@@ -34,8 +34,17 @@ Unfinished workout draft ($DRAFT; ignore it if log_date isn't $TODAY):
 $(cat "$DRAFT")"
 fi
 
-# Only read-only tools are allowed; anything else is refused automatically.
+# Read-only. The project's .claude/settings.json also allows calendar and workout changes, so
+# those are blocked here explicitly.
 OUT=$(timeout 600 "$CLAUDE" -p "$PROMPT" --max-turns 20 --output-format text \
+  --disallowedTools \
+    "Bash(.venv/bin/python tools/gcal.py create:*)" \
+    "Bash(.venv/bin/python tools/gcal.py update:*)" \
+    "Bash(.venv/bin/python tools/gcal.py delete:*)" \
+    "Bash(.venv/bin/python tools/gcal.py pending add:*)" \
+    "Bash(.venv/bin/python tools/gcal.py pending remove:*)" \
+    "Bash(.venv/bin/python tools/workout.py log:*)" \
+    "Bash(.venv/bin/python tools/workout.py push:*)" \
   --allowedTools \
     "Bash(.venv/bin/python tools/gcal.py list:*)" \
     "Bash(.venv/bin/python tools/gcal.py pending list:*)" \
@@ -44,6 +53,11 @@ OUT=$(timeout 600 "$CLAUDE" -p "$PROMPT" --max-turns 20 --output-format text \
     "Bash(.venv/bin/python tools/workout.py show:*)" \
   2>>data/checkin.log)
 STATUS=$?
+LOGIN=$(.venv/bin/python tools/login_check.py 2>/dev/null)  # one line if the Claude login ends soon
+if [ -n "$OUT" ] && [ -n "$LOGIN" ]; then
+  OUT="$OUT
+$LOGIN"
+fi
 
 if [ "${1:-}" = "--dry" ]; then
   echo "status=$STATUS"; echo "$OUT"; exit $STATUS
@@ -54,7 +68,7 @@ echo "=== $(date) status=$STATUS" >> data/checkin.log
 echo "$OUT" >> data/checkin.log
 
 if [ $STATUS -ne 0 ] || [ -z "$OUT" ]; then
-  push "Kitchen Pi check-in failed" "The 8 PM check-in didn't run (status $STATUS). Details: data/checkin.log on the Pi."
+  push "Kitchen Pi check-in failed" "The 8 PM check-in didn't run (status $STATUS). ${LOGIN:-Details: data/checkin.log on the Pi.}"
   exit 1
 fi
 push "Evening check-in" "$OUT"

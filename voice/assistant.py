@@ -13,15 +13,20 @@ Commands (run from ~/kitchen-dashboard):
   voice/.venv/bin/python voice/assistant.py run              # listen for the wake word
   voice/.venv/bin/python voice/assistant.py listen           # "button": start listening now
 
+Always on: the kitchen-voice user service (deploy/install-voice.sh) runs "run" at boot.
+With nothing plugged in it waits; it starts listening once a USB mic + speaker appears.
+
 Settings via environment variables (or voice/voice.env):
-  VOICE_MIC=plughw:CARD=Headset,DEV=0   ALSA capture device (default: "default")
-  VOICE_SPK=plughw:CARD=Headset,DEV=0   ALSA playback device (default: "default")
+  VOICE_MIC=auto                        ALSA capture device, e.g. plughw:CARD=Headset,DEV=0
+  VOICE_SPK=auto                        ALSA playback device. auto = the first USB device
+                                        with both a mic and a speaker
   VOICE_WAKE_THRESHOLD=0.5              higher = fewer false triggers
   VOICE_TTS=en_US-lessac-medium         Piper voice (a .onnx in voice/models/piper)
 """
 import json
 import math
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -45,8 +50,8 @@ if env_file.exists():
             k, v = line.split("=", 1)
             os.environ.setdefault(k.strip(), v.strip())
 
-MIC = os.environ.get("VOICE_MIC", "default")
-SPK = os.environ.get("VOICE_SPK", "default")
+MIC = os.environ.get("VOICE_MIC", "auto")
+SPK = os.environ.get("VOICE_SPK", "auto")
 WAKE_THRESHOLD = float(os.environ.get("VOICE_WAKE_THRESHOLD", "0.5"))
 TTS_VOICE = os.environ.get("VOICE_TTS", "en_US-lessac-medium")  # file name in models/piper
 CLAUDE = os.path.expanduser("~/.local/bin/claude")
@@ -60,6 +65,7 @@ aloud and your reply will be read out by a text-to-speech voice.
 - Follow CLAUDE.md as usual. Adding to the pending list can go straight in.
   Calendar changes and workout-log uploads still need a yes: read the details back
   in one sentence and end with a yes-or-no question. His next utterance is the answer.
+- Deleting isn't available by voice: tell him to do it in the Kitchen Pi chat.
 - Speech-to-text can mishear words; if a name or number seems off, ask."""
 
 ALLOWED_TOOLS = [
@@ -76,6 +82,12 @@ ALLOWED_TOOLS = [
     "Bash(.venv/bin/python tools/workout.py track:*)",
     "Bash(.venv/bin/python tools/workout.py push:*)",
 ]
+# .claude/settings.json allows these for typed chats. Not by voice: a misheard word or the TV
+# shouldn't be able to delete anything.
+BLOCKED_TOOLS = [
+    "Bash(.venv/bin/python tools/gcal.py delete:*)",
+    "Bash(.venv/bin/python tools/workout.py clear-row:*)",
+]
 
 
 def log(msg):
@@ -83,6 +95,41 @@ def log(msg):
     print(line, flush=True)
     with LOG.open("a") as f:
         f.write(line + "\n")
+
+
+# --- Audio devices -----------------------------------------------------------
+
+def find_usb_audio(root=Path("/proc/asound")):
+    """(mic, speaker) ALSA names of the first USB device that has both, or None."""
+    try:
+        cards = (root / "cards").read_text()
+    except OSError:
+        return None
+    for num, name in re.findall(r"^\s*(\d+) \[(\S+)\s*\]: USB-Audio", cards, re.M):
+        mic = sorted((root / f"card{num}").glob("pcm*c"))
+        spk = sorted((root / f"card{num}").glob("pcm*p"))
+        if mic and spk:
+            return tuple(f"plughw:CARD={name},DEV={p[0].name[3:-1]}" for p in (mic, spk))
+    return None
+
+
+def wait_for_audio():
+    """Fill in "auto" devices, waiting (quietly) until a USB mic + speaker is plugged in."""
+    global MIC, SPK
+    want_mic, want_spk = os.environ.get("VOICE_MIC", "auto"), os.environ.get("VOICE_SPK", "auto")
+    if "auto" not in (want_mic, want_spk):
+        return
+    told = False
+    while not (found := find_usb_audio()):
+        if not told:
+            log("no USB mic + speaker plugged in; waiting")
+            told = True
+        time.sleep(10)
+    mic = found[0] if want_mic == "auto" else want_mic
+    spk = found[1] if want_spk == "auto" else want_spk
+    if (mic, spk) != (MIC, SPK):
+        MIC, SPK = mic, spk
+        log(f"using mic={MIC}, speaker={SPK}")
 
 
 # --- Text to speech (Piper) -------------------------------------------------
@@ -163,7 +210,8 @@ _session = {"id": None, "at": 0.0}
 
 def ask_claude(text):
     cmd = [CLAUDE, "-p", text, "--output-format", "json", "--max-turns", "15",
-           "--append-system-prompt", VOICE_PROMPT, "--allowedTools", *ALLOWED_TOOLS]
+           "--append-system-prompt", VOICE_PROMPT, "--allowedTools", *ALLOWED_TOOLS,
+           "--disallowedTools", *BLOCKED_TOOLS]
     if _session["id"] and time.time() - _session["at"] < FOLLOWUP_SECONDS:
         cmd[1:1] = ["--resume", _session["id"]]
     try:
@@ -194,6 +242,15 @@ def handle(wav_path):
 def mic_stream():
     return subprocess.Popen(["arecord", "-q", "-D", MIC, "-f", "S16_LE", "-r", str(RATE),
                              "-c", "1", "-t", "raw"], stdout=subprocess.PIPE)
+
+
+def stop_mic(proc):
+    """Stop recording and wait for it to let go of the device, so the next recording can open it."""
+    proc.terminate()
+    try:
+        proc.wait(timeout=3)
+    except subprocess.TimeoutExpired:
+        proc.kill()
 
 
 def rms(buf):
@@ -229,7 +286,7 @@ def record_utterance(max_s=12, wait_s=6, silence_s=1.0):
             elif time.time() - t0 > wait_s:
                 return None
     finally:
-        proc.terminate()
+        stop_mic(proc)
     if not frames:
         return None
     path = Path(tempfile.mkstemp(suffix=".wav")[1])
@@ -247,6 +304,7 @@ def converse():
         if wav is None:
             beep(440)
             return
+        beep(660, 100)  # "got it": the answer takes several seconds
         _, answer = handle(wav)
         wav.unlink(missing_ok=True)
         say(answer)
@@ -256,19 +314,25 @@ def converse():
 
 def run():
     import numpy as np
+    wait_for_audio()  # before loading the model, so waiting costs nothing
     from openwakeword.model import Model
     wake = Model(wakeword_models=["hey_jarvis"], inference_framework="onnx")
     log(f"listening for 'Hey Jarvis' (mic={MIC}, speaker={SPK}, threshold={WAKE_THRESHOLD})")
+    failures = 0
     while True:
+        wait_for_audio()
         proc = mic_stream()
         triggered = False
         try:
             while not triggered:
                 buf = proc.stdout.read(CHUNK * 2)
                 if not buf:
-                    log("microphone stopped; retrying in 5 s")
-                    time.sleep(5)
+                    pause = min(5 * 2 ** failures, 300)  # back off, so an unplugged mic can't flood the log
+                    failures += 1
+                    log(f"microphone stopped; retrying in {pause} s")
+                    time.sleep(pause)
                     break
+                failures = 0
                 if TRIGGER.exists():
                     TRIGGER.unlink(missing_ok=True)
                     log("triggered by 'listen'")
@@ -279,7 +343,7 @@ def run():
                     log(f"wake word ({max(scores.values()):.2f})")
                     triggered = True
         finally:
-            proc.terminate()
+            stop_mic(proc)
         if triggered:
             converse()
             wake.reset()
@@ -290,7 +354,9 @@ def main():
     if cmd == "devices":
         subprocess.run(["arecord", "-l"]); subprocess.run(["aplay", "-l"])
     elif cmd == "say":
-        out = sys.argv[sys.argv.index("--out") + 1] if "--out" in sys.argv else None
+        if "--out" not in sys.argv:
+            wait_for_audio()
+        out =sys.argv[sys.argv.index("--out") + 1] if "--out" in sys.argv else None
         say(sys.argv[2], out)
     elif cmd == "test":
         _, answer = handle(Path(sys.argv[2]))
