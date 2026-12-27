@@ -5,11 +5,15 @@ Examples (run from ~/kitchen-dashboard):
   .venv/bin/python tools/fitness.py read Oura --last 14
   .venv/bin/python tools/fitness.py read "Golf Rounds" --last 10
   .venv/bin/python tools/fitness.py read "Golf Shots" --all > /tmp/shots.json
+  .venv/bin/python tools/fitness.py today          # live Oura + Garmin for today (not in the sheet yet)
 
 Output is JSON: a list of rows keyed by the header row.
 """
 import argparse
 import json
+import subprocess
+import sys
+from pathlib import Path
 
 from googleapiclient.discovery import build
 
@@ -55,7 +59,17 @@ def main():
     s.add_argument("tab")
     s.add_argument("columns", nargs="+")
     s.add_argument("--days", type=int, default=60, help="last N dated rows (default 60)")
+    t = sub.add_parser("today", help="live Oura + Garmin data for today (steps, activities); never writes to the sheet")
+    t.add_argument("--date", help="YYYY-MM-DD (default: today in Chicago)")
+    t.add_argument("--fresh", action="store_true", help="skip the 10-minute cache")
     a = p.parse_args()
+
+    if a.cmd == "today":  # runs in the sync venv, which has the Garmin library and the credentials
+        sync = Path(__file__).resolve().parent.parent / "sync"
+        cmd = [str(sync / ".venv" / "bin" / "python"), str(sync / "today.py")]
+        cmd += ["--date", a.date] if a.date else []
+        cmd += ["--fresh"] if a.fresh else []
+        sys.exit(subprocess.run(cmd, cwd=sync, timeout=180).returncode)
 
     if a.cmd == "tabs":
         meta = svc().spreadsheets().get(spreadsheetId=SHEET_ID, fields="sheets.properties").execute()

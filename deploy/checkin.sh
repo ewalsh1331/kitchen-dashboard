@@ -2,6 +2,7 @@
 # Evening check-in: Claude gathers today's/tomorrow's info (read-only) and
 # pushes a short summary to Eric's phone via ntfy.
 #   bash deploy/checkin.sh          # real run
+#   bash deploy/checkin.sh --dry    # print the check-in, no notification
 #   bash deploy/checkin.sh --test   # sends a test notification only
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -11,6 +12,7 @@ unset CLAUDE_CODE_OAUTH_TOKEN
 CLAUDE="$HOME/.local/bin/claude"
 TOPIC=$(.venv/bin/python -c "import json;print(json.load(open('config.json'))['ntfy_topic'])")
 CLICK="https://claude.ai/code"
+DRAFT=data/in_progress_workout.json
 
 push() {  # $1 = title, $2 = body
   curl -fsS -H "Title: $1" -H "Click: $CLICK" -H "Tags: house" \
@@ -22,8 +24,15 @@ if [ "${1:-}" = "--test" ]; then
   echo "Test sent to topic $TOPIC"; exit 0
 fi
 
+TODAY=$(date +%F)
 TOMORROW=$(date -d tomorrow +%F)
-PROMPT=$(sed "s/<tomorrow>/$TOMORROW/g" deploy/checkin-prompt.md)
+PROMPT=$(sed -e "s/<today>/$TODAY/g" -e "s/<tomorrow>/$TOMORROW/g" deploy/checkin-prompt.md)
+if [ -s "$DRAFT" ]; then
+  PROMPT="$PROMPT
+
+Unfinished workout draft ($DRAFT; ignore it if log_date isn't $TODAY):
+$(cat "$DRAFT")"
+fi
 
 # Only read-only tools are allowed; anything else is refused automatically.
 OUT=$(timeout 600 "$CLAUDE" -p "$PROMPT" --max-turns 20 --output-format text \
@@ -35,6 +44,10 @@ OUT=$(timeout 600 "$CLAUDE" -p "$PROMPT" --max-turns 20 --output-format text \
     "Bash(.venv/bin/python tools/workout.py show:*)" \
   2>>data/checkin.log)
 STATUS=$?
+
+if [ "${1:-}" = "--dry" ]; then
+  echo "status=$STATUS"; echo "$OUT"; exit $STATUS
+fi
 
 mkdir -p data
 echo "=== $(date) status=$STATUS" >> data/checkin.log

@@ -22,6 +22,7 @@ Run every command from `~/kitchen-dashboard`. Python is `.venv/bin/python`.
 | Delete | `tools/gcal.py delete ID` |
 | Weekly Review list | `tools/gcal.py pending list` / `pending add "text"` / `pending remove "text"` |
 | Fitness Data sheet | `tools/fitness.py tabs` / `tools/fitness.py read TAB --last 14` / `stats TAB "Column" … --days 60` (mean, percentiles; read-only) |
+| Today so far (live) | `tools/fitness.py today` (Oura + Garmin steps, activities, last night; read-only, cached 10 min, `--fresh` to skip). Use this for "how many steps do I have?" |
 | Workout log (OneDrive xlsx) | `tools/workout.py pull` / `day "Pull #1" [--block N]` (template + last session) / `show TAB [--last N] [--find TEXT]` / `push` |
 
 All tool output is JSON. Run `--help` on any tool for details.
@@ -69,6 +70,7 @@ Reply with one line confirming where it went.
 - **Always label the source (Garmin vs Oura)** for HRV, sleep, resting HR, readiness and steps. Never blend them.
 - Sleep and overnight HRV in **both** tabs are dated by **wake-up day** (row D = the night you woke from on D, same as the apps). Both tabs were converted to this on 2026-11-05; before that, Garmin used the bed date. Steps, HR and stress are calendar days. Garmin activities use the actual calendar day. Both tabs have steps (counts differ); Eric prefers Oura's, so use it by default (the Health screen does too).
 - The sheet is filled **by the Pi** (since 2026-11-24): `deploy/run_fitness_sync.sh` runs `sync/garmin_to_sheets.py` + `sync/oura_to_sheets.py` daily at 8 AM, and `sync/garmin_golf_to_sheets.py` Mon/Fri 8:30 (`run_fitness_sync.sh golf`); user timers `fitness-sync-daily/golf` (`deploy/install-fitness-sync.sh`). Each run re-checks the last 14 days. Log: `data/fitness_sync.log`; a failed run sends an ntfy alert. Credentials `sync/.env` + the Google key JSON are mode 600 and git-ignored: never print them. The original copies (and `old versions/`) are on Eric's PC in `OneDrive\Documents\Fitness Data Connect\files`; its Task Scheduler jobs were disabled 2026-11-30 (kept as a manual backup only).
+- The sheet only holds finished days (through yesterday). Never write a row for today: the sync adds a day's activities only when that day is missing, so a partial row would lose the rest. For today, use `tools/fitness.py today`.
 - Look at **7–14 days of trend**, not just today. Note weekday vs weekend patterns (remote Mon/Fri vs office Tue–Thu).
 - Use the data as context, not as a directive. Eric pushes through normal fatigue fine: follow his lead on intensity, and don't proactively push rest. General observations are fine; no medical or diagnostic claims.
 - Golf data: rounds, holes and shots join on `Scorecard Id`. Shots capture about 70% of strokes (short putts and chips often missing). Add a brief caveat rather than a long one. Par-3 tee shots are often mislabeled `APPROACH`, so use `Shot Order == 1`. Only the first putt per green is logged.
@@ -108,8 +110,16 @@ Reply with one line confirming where it went.
 - After editing the server or page, run `bash deploy/refresh-screen.sh` to restart the service and reopen the browser.
 - Before larger changes, commit: `git add -A && git commit -m "..."`. If something breaks, `git diff` / `git checkout -- FILE` to recover.
 - Never print, copy or commit `token.json` or `client_secret.json`.
-- Backup: private GitHub repo `ewalsh1331/kitchen-dashboard` (deploy key `~/.ssh/kitchen_pi_deploy`). Every commit auto-pushes; a 2 AM timer auto-saves anything uncommitted (`deploy/autosave.sh`, log in `data/autosave.log`).
+- Backup: private GitHub repo `ewalsh1331/kitchen-dashboard` (deploy key `~/.ssh/kitchen_pi_deploy`). Every commit auto-pushes; a 2 AM timer auto-saves anything uncommitted (`deploy/autosave.sh`, log in `data/autosave.log`). It also copies Claude's memory notes, the launch monitor CSVs and the Remote Control startup files into `backup/` (copies only: edit the originals). The rest of `data/` isn't backed up.
 - The screen is a regular (non-touch) HDMI monitor in the kitchen, viewed from across the room: big text, high contrast.
+
+## Other ways Eric reaches the assistant
+
+- **Remote Control** (this chat): user service `claude-remote` runs `~/start-claude.sh` in tmux.
+- **Evening check-in:** timer `kitchen-checkin`, 8 PM daily. `deploy/checkin.sh` runs `claude -p` with read-only tools and the prompt in `deploy/checkin-prompt.md`, then sends an ntfy push. Preview without sending: `bash deploy/checkin.sh --dry`. Log: `data/checkin.log`.
+- **Kitchen connector:** `connector/server.py` (user service `kitchen-connector`, port 8090, public through Tailscale Funnel) gives the Claude app the calendar, pending list, fitness sheet and workout log. The secret URL path is its only access control: never print it or `connector/.env`. Deletes and workout logs need a two-step code. The app's rules are in `connector/assistant-project-instructions.md`; when a rule here changes, update that file too and tell Eric to paste it into the app's Project.
+- **Voice assistant** (prototype, not running): `voice/assistant.py`, wake word "Hey Jarvis". Speech recognition and the voice run on the Pi; only text goes to Claude. Needs a USB mic and speaker (`voice/voice.env`).
+- Remote Control, the check-in and the voice assistant all use the Pi's Claude login, which expires. Check `loginExpiresAt` with `~/.local/bin/claude auth status`; renew with `~/.local/bin/claude auth login`.
 
 ## Running commands (keep permission prompts rare)
 
