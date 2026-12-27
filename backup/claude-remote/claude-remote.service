@@ -1,0 +1,12 @@
+[Unit]
+Description=Claude Code Remote Control
+After=network-online.target
+
+[Service]
+Type=forking
+ExecStart=/usr/bin/tmux new-session -d -s claude %h/start-claude.sh
+ExecStop=/usr/bin/tmux kill-session -t claude
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

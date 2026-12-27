@@ -1,0 +1,5 @@
+- [Fitness sheet date convention](fitness-scripts-onedrive-conflict.md) — both tabs wake-up date since 2026-11-05; Garmin repair done 2026-11-05
+- [Fewer permission prompts](fewer-permission-prompts.md) — one allowed command per call; no chains/pipes; prompts only for real decisions
+- [Work blocks are a baseline](work-blocks-baseline.md) — not exact hours; don't fix past ones; do update for remote/days off
+- [Vacation off-program logging](vacation-off-program-logging.md) — Dec 2026 ski trip: Round "Off-program", Day "Vacation (DB)"; resume Round 2 Pull #2
+- [Voice assistant](voice-assistant-parked.md) — prototype worked live with a USB headset 2026-11-14; needs a speakerphone; wake word vs button still open
